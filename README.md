@@ -1,2 +1,2 @@
 # CassetteVision
-This is the repositor for the Cassette Vision application code
+This is the repository for the Cassette Vision application code
