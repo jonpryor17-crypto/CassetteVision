@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>3D STL Viewer</title>
+</head>
+<body style="margin: 0;">
+  <div id="viewer-window" style="width: 100vw; height: 100vh;"></div>
+
+  <script type="module">
+    import * as THREE from 'https://esm.sh/three'
+    import { STLViewer } from './STLViewer.js';
+
+    const container = document.getElementById('viewer-window');
+    const viewer = new STLViewer(container);
+    const testBox = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), new THREE.MeshNormalMaterial());
+    
+    viewer.scene.add(testBox);
+    viewer.addXZGrid();
+
+    // Replace with a path to a real .stl file or a working test link
+    //viewer.loadModel('./sample.stl');
+  </script>
+</body>
+</html>
