@@ -1,0 +1,8 @@
+# Ignore the virtual environment
+cassette_env/
+
+# Ignore Python cache files
+__pycache__/
+
+# Ignore generated STL test files (optional, but recommended if they are large)
+*.stl

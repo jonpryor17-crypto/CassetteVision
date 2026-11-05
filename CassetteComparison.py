@@ -1,0 +1,151 @@
+import os
+import tempfile
+from pathlib import Path
+import numpy as np
+import open3d as o3d
+from fastapi import FastAPI, UploadFile, File, Form
+from fastapi.middleware.cors import CORSMiddleware
+
+# --- CONFIGURATION PARAMETERS ---
+TOLERANCE_MM = 0.50
+MAX_FAIL_PERCENT = 5.0
+BASE_Z_THRESHOLD = 60.0
+CRITICAL_Z_THRESHOLD = 65.0
+VOXEL_SIZE = 10.0
+NUM_SAMPLE_POINTS = 60000
+
+app = FastAPI(title="Cassette Vision API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+MASTERS_DIR = Path("masters")
+MASTERS_DIR.mkdir(exist_ok=True)
+
+def load_and_sample_mesh(filepath, num_points=NUM_SAMPLE_POINTS):
+    mesh = o3d.io.read_triangle_mesh(filepath)
+    if mesh.is_empty() or not mesh.has_triangles():
+        raise ValueError(f"Could not load a triangle mesh from '{filepath}'.")
+    mesh.compute_vertex_normals()
+    pcd = mesh.sample_points_uniformly(number_of_points=num_points)
+    pcd.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=20.0, max_nn=30))
+    return mesh, pcd
+
+def align_scan_to_master(scan_pcd, master_pcd, base_cutoff=BASE_Z_THRESHOLD):
+    master_points = np.asarray(master_pcd.points)
+    master_base = master_pcd.select_by_index(np.where(master_points[:, 2] <= base_cutoff)[0])
+    
+    master_down = master_pcd.voxel_down_sample(VOXEL_SIZE)
+    scan_down = scan_pcd.voxel_down_sample(VOXEL_SIZE)
+    master_down.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=VOXEL_SIZE * 2, max_nn=30))
+    scan_down.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=VOXEL_SIZE * 2, max_nn=30))
+
+    feature_radius = VOXEL_SIZE * 5
+    master_fpfh = o3d.pipelines.registration.compute_fpfh_feature(master_down, o3d.geometry.KDTreeSearchParamHybrid(radius=feature_radius, max_nn=100))
+    scan_fpfh = o3d.pipelines.registration.compute_fpfh_feature(scan_down, o3d.geometry.KDTreeSearchParamHybrid(radius=feature_radius, max_nn=100))
+
+    ransac_result = o3d.pipelines.registration.registration_ransac_based_on_feature_matching(
+        scan_down, master_down, scan_fpfh, master_fpfh, mutual_filter=True,
+        max_correspondence_distance=VOXEL_SIZE * 1.5,
+        estimation_method=o3d.pipelines.registration.TransformationEstimationPointToPoint(False),
+        ransac_n=3,
+        checkers=[
+            o3d.pipelines.registration.CorrespondenceCheckerBasedOnEdgeLength(0.9),
+            o3d.pipelines.registration.CorrespondenceCheckerBasedOnDistance(VOXEL_SIZE * 1.5)
+        ],
+        criteria=o3d.pipelines.registration.RANSACConvergenceCriteria(100000, 0.999)
+    )
+
+    coarse_scan = o3d.geometry.PointCloud(scan_pcd)
+    coarse_scan.transform(ransac_result.transformation)
+    coarse_points = np.asarray(coarse_scan.points)
+    coarse_base = coarse_scan.select_by_index(np.where(coarse_points[:, 2] <= base_cutoff + 15.0)[0])
+    coarse_base.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=VOXEL_SIZE * 2, max_nn=30))
+
+    icp_result = o3d.pipelines.registration.registration_icp(
+        coarse_base, master_base, max_correspondence_distance=10.0,
+        estimation_method=o3d.pipelines.registration.TransformationEstimationPointToPlane()
+    )
+    
+    transform_matrix = icp_result.transformation @ ransac_result.transformation
+    aligned_scan = o3d.geometry.PointCloud(scan_pcd)
+    aligned_scan.transform(transform_matrix)
+    return aligned_scan, transform_matrix
+
+def isolate_critical_points(pcd, base_cutoff=CRITICAL_Z_THRESHOLD):
+    points = np.asarray(pcd.points)
+    return pcd.select_by_index(np.where(points[:, 2] > base_cutoff)[0])
+
+def mesh_distances(mesh, points):
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
+    return scene.compute_distance(o3d.core.Tensor(points, dtype=o3d.core.Dtype.Float32)).numpy()
+
+@app.post("/api/upload_master")
+async def upload_master_api(master_id: str = Form(...), file: UploadFile = File(...)):
+    """Saves a new CAD master STL securely to the server's master library."""
+    file_path = MASTERS_DIR / f"{master_id}.stl"
+    with open(file_path, "wb") as f:
+        f.write(await file.read())
+    return {"status": "success", "master_id": master_id}
+
+@app.post("/api/inspect")
+async def inspect_api(master_id: str = Form(...), file: UploadFile = File(...)):
+    """Receives a scan, looks up the requested master, and returns the tolerance heatmap."""
+    master_path = MASTERS_DIR / f"{master_id}.stl"
+    
+    if not master_path.exists():
+        if Path("master_cassette.stl").exists():
+            master_path = Path("master_cassette.stl")
+        else:
+            return {"error": f"Master STL file for '{master_id}' not found on server."}
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".stl") as tmp:
+        tmp.write(await file.read())
+        scan_path = tmp.name
+
+    try:
+        master_mesh, master_pcd = load_and_sample_mesh(str(master_path))
+        scan_mesh, scan_pcd = load_and_sample_mesh(scan_path)
+
+        aligned_scan, transform = align_scan_to_master(scan_pcd, master_pcd)
+        scan_mesh.transform(transform)
+
+        master_critical = isolate_critical_points(master_pcd)
+        scan_critical = isolate_critical_points(aligned_scan)
+
+        #Check to make sure the point clouds aren't empty
+        if len(master_critical.points) == 0 or len(scan_critical.points) == 0:
+            raise ValueError("No critical inspection points found. Check the Z thresholds and STL orientation.")
+        
+        scan_points = np.asarray(scan_critical.points)
+        master_points = np.asarray(master_critical.points)
+
+        scan_distances = mesh_distances(master_mesh, scan_points)
+        master_distances = mesh_distances(scan_mesh, master_points)
+        all_distances = np.concatenate((scan_distances, master_distances))
+        
+        failing_points = int(np.sum(all_distances > TOLERANCE_MM))
+        fail_percentage = (failing_points / len(all_distances)) * 100.0
+        status = "PASS" if fail_percentage <= MAX_FAIL_PERCENT else "FAIL"
+
+        visual_cloud = scan_critical.voxel_down_sample(5.0)
+        visual_pts = np.asarray(visual_cloud.points)
+        visual_dists = mesh_distances(master_mesh, visual_pts)
+
+        heatmap = [{"x": float(pt[0]), "y": float(pt[1]), "z": float(pt[2]), "deviation": float(visual_dists[i]), "pass": float(visual_dists[i]) <= TOLERANCE_MM} for i, pt in enumerate(visual_pts)]
+
+        return {
+            "status": status,
+            "max_deviation": float(np.max(all_distances)),
+            "mean_deviation": float(np.mean(all_distances)),
+            "fail_percentage": fail_percentage,
+            "heatmap": heatmap,
+            "alignment_matrix": transform.flatten().tolist() # Exporting the 4x4 matrix for Three.js
+        }
+    finally:
+        os.remove(scan_path)

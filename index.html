@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cassette Inspector | Prototype</title>
+
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#e8eef5;background:#0b121b;font-size:14px}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+.app{display:grid;grid-template-columns:255px minmax(0,1fr);min-height:100vh}
+.sidebar{background:#101a27;border-right:1px solid #253444;padding:23px 17px;display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:12px;padding:7px 8px 20px;border-bottom:1px solid #273748}
+.logo{background:#e44242;color:white;font-weight:900;padding:10px 12px;border-radius:10px}
+.brand strong{letter-spacing:.03em}
+.brand small{display:block;color:#8e9bab;margin-top:4px}
+.nav{display:grid;gap:8px}
+.nav button{text-align:left;background:transparent;color:#9cabbc;border:1px solid transparent;padding:13px 15px;border-radius:9px}
+.nav button.active{background:#253448;color:#fff;border-color:#3a4f65}
+.nav button:hover{color:white}
+.sidebar-bottom{margin-top:auto;padding:12px;background:#172436;border:1px solid #293b4f;border-radius:10px;color:#9baabd;font-size:12px;line-height:1.8}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5b6570;margin-right:6px}
+.dot.ok{background:#40d59f}
+.dot.warn{background:#f6b552}
+main{min-width:0;padding:28px clamp(20px,3vw,48px);max-width:1800px;width:100%;margin:auto}
+.top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:25px}
+.eyebrow{color:#e96869;text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:2px}
+h1{font-size:28px;margin:7px 0}
+h2{font-size:15px;margin:0}
+p{color:#9cabbc;line-height:1.5}
+.meta{color:#9babbc;font-size:12px}
+.pill{display:inline-flex;align-items:center;border:1px solid #3a4a5b;padding:8px 11px;border-radius:100px;color:#c2d0df;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:17px}
+.metric,.panel{border:1px solid #293747;background:#152131;border-radius:13px}
+.metric{padding:18px}
+.metric label{display:block;color:#9babbb;font-size:12px}
+.metric b{display:block;font-size:24px;margin-top:12px}
+.metric small{color:#89a0b4}
+.workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,.95fr);gap:17px}
+.panel{overflow:hidden}
+.panel-header{padding:18px 20px;border-bottom:1px solid #2c3b4e;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panel-body{padding:20px}
+.viewer{height:365px;position:relative;background:radial-gradient(ellipse at 50% 44%,#21364c 0%,#0e1926 72%)}
+#scene{width:100%;height:100%;display:block;touch-action:none}
+.viewer-caption{position:absolute;left:17px;bottom:14px;color:#9eb2c7;font-size:11px;pointer-events:none}
+.legend{position:absolute;right:14px;top:14px;background:#111d2ad9;padding:10px;border:1px solid #3a4e61;border-radius:8px;color:#ccd7e2;font-size:11px;line-height:2;pointer-events:none}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:#4bce9e}
+.legend i.bad{background:#fc7272}
+.legend i.base{background:#4cb6eb}
+.viewer-toolbar{padding:14px 18px;border-top:1px solid #2a3a4c;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.btn{border:1px solid #40556b;border-radius:8px;background:#26384d;color:#f5f8fa;padding:10px 14px;font-weight:600}
+.btn:hover{background:#344962}
+.btn.primary{background:#da4448;border-color:#da4448;color:white}
+.btn.primary:hover{background:#bb353a}
+.btn.ghost{background:transparent}
+.btn.small{padding:7px 10px;font-size:12px}
+.stack{display:grid;gap:17px}
+.field{display:grid;gap:8px;margin-bottom:17px;color:#c1cddd;font-size:12px;font-weight:600}
+select,input{width:100%;background:#0f1b29;color:#edf3f9;border:1px solid #374a5c;padding:11px 12px;border-radius:8px;outline:none}
+select:focus,input:focus{border-color:#7c9cba}
+.btn-row{display:flex;gap:9px;flex-wrap:wrap}
+.muted{color:#96a7b9;font-size:12px;line-height:1.6}
+.status-box{padding:12px;border:1px solid #35495d;background:#101d2a;border-radius:9px;color:#bacddd;font-size:12px;line-height:1.5;margin:16px 0}
+.status-box.success{border-color:#387b63;color:#80ddb4}
+.status-box.warning{border-color:#a27637;color:#f4cc81}
+.status-box.danger{border-color:#954b4b;color:#f6a6a6}
+.list{display:grid}
+.point{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;border-bottom:1px solid #28394b;padding:13px 20px}
+.point:last-child{border:0}
+.point small{display:block;color:#8fa3b5;margin-top:4px}
+.point b{font-variant-numeric:tabular-nums}
+.tag{border:1px solid #3c705d;border-radius:100px;padding:5px 8px;color:#66d7a6;font-size:11px}
+.tag.fail{border-color:#8b454a;color:#fa888d}
+.empty{padding:20px;color:#9aabb9}
+.subsection{margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:17px}
+.log{max-height:200px;overflow:auto}
+.log-item{border-bottom:1px solid #293a4c;padding:12px 20px;font-size:12px;color:#b2c0d0}
+.log-item:last-child{border:0}
+.log-item time{color:#70879f;display:block;margin-bottom:5px}
+footer{margin-top:24px;color:#7e91a5;font-size:11px}
+.hidden{display:none!important}
+.banner{color:#ffd892;font-size:12px}
+.help{font-size:12px;color:#a6b8ca;line-height:1.8}
+.history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 20px;border-bottom:1px solid #2b3d4f}
+.history-row:last-child{border:0}
+.history-row small{color:#8da3b7;display:block;margin-top:5px}
+.toast{position:fixed;bottom:24px;right:24px;z-index:5;background:#20354b;border:1px solid #49647c;padding:13px 18px;border-radius:8px;box-shadow:0 12px 40px #0005;max-width:370px}
+.stl-tools{border-top:1px solid #2a3a4c;padding:13px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stl-tools input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.stl-tools label.btn{cursor:pointer}
+.stl-tools .muted{flex-basis:100%}
+
+@media(max-width:1150px){
+.cards{grid-template-columns:repeat(2,1fr)}
+.workspace{grid-template-columns:1fr}
+.stack{grid-template-columns:1fr 1fr}
+.subsection{grid-template-columns:1fr 1fr}
+}
+@media(max-width:760px){
+.app{grid-template-columns:1fr}
+.sidebar{padding:10px 16px;gap:10px}
+.brand{padding:8px}
+.nav{display:flex;overflow:auto}
+.nav button{white-space:nowrap;padding:9px}
+.sidebar-bottom{display:none}
+main{padding:20px 14px}
+.stack,.subsection{grid-template-columns:1fr}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.top{flex-wrap:wrap}
+.viewer{height:280px}
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+<aside class="sidebar">
+    <div class="brand">
+        <span class="logo">T</span>
+        <div>
+            <strong>CASSETTE INSPECTOR</strong>
+            <small>TOYOTA · SENIOR DESIGN</small>
+        </div>
+    </div>
+
+    <nav class="nav" id="nav">
+        <button class="active" data-page="dashboard">◫ &nbsp; Inspection Dashboard</button>
+        <button data-page="masters">▤ &nbsp; Master Library</button>
+        <button data-page="history">◷ &nbsp; Inspection History</button>
+        <button data-page="setup">⚙ &nbsp; Scanner Setup</button>
+    </nav>
+
+    <div class="sidebar-bottom">
+        <b>System status</b>
+        <div><span id="sidebar-scanner-dot" class="dot ok"></span>Scanner: <span id="sidebar-scanner">Online</span></div>
+        <div><span id="sidebar-cal-dot" class="dot ok"></span>Calibration: <span id="sidebar-cal">Ready</span></div>
+        <div style="margin-top:10px">Python API Connected</div>
+    </div>
+</aside>
+
+<main>
+    <div class="top">
+        <div>
+            <div class="eyebrow">VISION INSPECTION SYSTEM / PROTOTYPE</div>
+            <h1 id="page-title">Inspection Dashboard</h1>
+            <div class="meta" id="page-subtitle">Scan, compare and validate production cassettes against a known master.</div>
+        </div>
+        <div class="pill"><span class="dot ok"></span>LIVE SERVER</div>
+    </div>
+
+    <section id="dashboard">
+        <div class="cards">
+            <div class="metric"><label>Scanner status</label><b id="metric-scanner">Ready</b><small>API Server Online</small></div>
+            <div class="metric"><label>Saved masters</label><b id="metric-masters">0</b><small>Local database</small></div>
+            <div class="metric"><label>Last inspection</label><b id="metric-last">—</b><small id="metric-last-detail">No inspections yet</small></div>
+            <div class="metric"><label>Allowed deviation</label><b>±0.50 <span style="font-size:13px">mm</span></b><small>Per critical point · 3D distance</small></div>
+        </div>
+
+        <div class="workspace">
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>3D Cassette Preview</h2>
+                    <span class="meta" id="viewer-label">Reference geometry</span>
+                </div>
+
+                <div class="viewer">
+                    <div id="scene"></div>
+                    <div class="legend">
+                        <div><i></i> Within spec</div>
+                        <div><i class="bad"></i> Out of spec</div>
+                    </div>
+                    <div class="viewer-caption">Drag to rotate · Scroll to zoom</div>
+                </div>
+
+                <div class="viewer-toolbar">
+                    <div class="meta" id="preview-info">Ready to inspect</div>
+                    <button class="btn small ghost" id="reset-view">Reset view</button>
+                </div>
+
+                <div class="stl-tools">
+                    <label class="btn primary small" for="stl-file">Upload Scanned STL</label>
+                    <input id="stl-file" type="file" accept=".stl" aria-label="Choose STL model">
+                    <span id="stl-status" class="muted" role="status">Accepts binary or ASCII .stl</span>
+                </div>
+            </div>
+
+            <div class="stack">
+                <section class="panel">
+                    <div class="panel-header"><h2>1. Select Reference</h2></div>
+                    <div class="panel-body">
+                        <label class="field">Master cassette<select id="master-select"></select></label>
+                        <div class="muted">Choose which saved CAD master to compare against.</div>
+                        <div class="btn-row" style="margin-top:16px">
+                            <button class="btn" id="new-master-shortcut">+ Upload New Master</button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-header"><h2>2. Inspect Cassette</h2></div>
+                    <div class="panel-body">
+                        <label class="field">Cassette identifier<input id="cassette-id" placeholder="e.g. LINE-3-042" value="LINE-3-042"></label>
+                        <button class="btn primary" id="inspect-btn" style="width:100%">Run Inspection</button>
+                        <div class="muted" style="margin-top:11px">Uploads scan to Python API to perform RANSAC alignment and Raycasting distance checks.</div>
+                        <div class="status-box" id="result-status">Ready to process.</div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <div class="subsection">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Critical-Point Results</h2>
+                    <span class="meta" id="point-summary">Awaiting inspection</span>
+                </div>
+                <div class="list" id="points-list">
+                    <div class="empty">No inspection results yet.</div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-header"><h2>Recent Activity</h2></div>
+                <div class="log" id="activity-log"></div>
+            </section>
+        </div>
+    </section>
+
+    <section id="masters" class="hidden">
+        <div class="workspace">
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>Saved Master Cassettes</h2>
+                    <span class="meta">Server database</span>
+                </div>
+                <div id="master-list"></div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header"><h2>Create a Master</h2></div>
+                <div class="panel-body">
+                    <p class="muted">Upload the approved CAD reference STL to register a new master onto the server.</p>
+                    <label class="field">Master name<input id="master-name" placeholder="e.g. Assembly Cassette Type B"></label>
+                    <label class="field">Part / design number<input id="master-part" placeholder="e.g. TC-204-B"></label>
+                    <label class="field">Master STL file<input type="file" id="master-stl-upload" accept=".stl"></label>
+                    <button class="btn primary" id="create-master-btn" style="margin-top: 10px;">Upload & Save Master</button>
+                    <div class="status-box" id="master-status">Ready for upload.</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="history" class="hidden">
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Inspection Records</h2>
+                <button class="btn small" id="export-btn">Export CSV</button>
+            </div>
+            <div id="history-list"></div>
+        </div>
+    </section>
+
+    <section id="setup" class="hidden">
+        <div class="workspace">
+            <div class="panel">
+                <div class="panel-header"><h2>Scanner Initialization</h2></div>
+                <div class="panel-body">
+                    <p>This prototype utilizes a local Python API for hardware connection simulation.</p>
+                    <div class="btn-row">
+                        <button class="btn primary" id="initialize-btn">Check Server</button>
+                    </div>
+                    <div class="status-box success" id="setup-status">Server is online and processing locally.</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer>Engineering prototype · Built for Toyota Senior Design (Team 05).</footer>
+</main>
+</div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+import { STLViewer } from './STLViewer.js';
+
+const $ = id => document.getElementById(id);
+const STORAGE = 'toyota-cassette-prototype-v2';
+
+const API_BASE = `${window.location.protocol}//${window.location.hostname}:8000`;
+
+const seed = {
+    masters: [{
+        id: 'master-standard',
+        name: 'Standard Assembly Cassette',
+        part: 'TC-100-A',
+        created: '2026-10-08T12:00:00'
+    }],
+    inspections: [],
+    activity: [{
+        time: new Date().toISOString(),
+        message: 'System connected to Python API.'
+    }],
+    selectedMaster: 'master-standard'
+};
+
+let state;
+try {
+    let saved = JSON.parse(localStorage.getItem(STORAGE));
+    state = (saved && Array.isArray(saved.masters)) ? saved : structuredClone(seed);
+} catch {
+    state = structuredClone(seed);
+}
+
+let viewer = null;
+
+function persist() {
+    localStorage.setItem(STORAGE, JSON.stringify(state));
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[c]));
+}
+
+function log(message) {
+    state.activity.unshift({
+        time: new Date().toISOString(),
+        message
+    });
+    state.activity = state.activity.slice(0, 30);
+    persist();
+    renderActivity();
+}
+
+function toast(message) {
+    let old = $('toast');
+    if (old) old.remove();
+
+    let el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    el.textContent = message;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+}
+
+function master() {
+    return state.masters.find(m => m.id === state.selectedMaster) || state.masters[0];
+}
+
+function status(id, msg, cls = '') {
+    $(id).className = 'status-box ' + cls;
+    $(id).textContent = msg;
+}
+
+function showPage(page) {
+    for (let el of ['dashboard', 'masters', 'history', 'setup']) {
+        $(el).classList.toggle('hidden', el !== page);
+    }
+
+    document.querySelectorAll('.nav button').forEach(b => {
+        b.classList.toggle('active', b.dataset.page === page);
+    });
+
+    const labels = {
+        dashboard: ['Inspection Dashboard', 'Scan, compare and validate production cassettes against a known master.'],
+        masters: ['Master Library', 'Manage approved cassette reference models.'],
+        history: ['Inspection History', 'Review previous scans and export measurements.'],
+        setup: ['Scanner Setup', 'System configuration.']
+    };
+
+    $('page-title').textContent = labels[page][0];
+    $('page-subtitle').textContent = labels[page][1];
+
+    if (page === 'dashboard') {
+        setTimeout(() => viewer?.resize(), 40);
+    }
+}
+
+function render() {
+    $('metric-masters').textContent = state.masters.length;
+    $('metric-last').textContent = state.inspections.length
+        ? (state.inspections[0].pass ? 'PASS' : 'FAIL')
+        : '—';
+    $('metric-last-detail').textContent = state.inspections.length
+        ? state.inspections[0].cassetteId
+        : 'No inspections yet';
+
+    $('master-select').innerHTML = state.masters.map(m =>
+        `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.part)})</option>`
+    ).join('');
+
+    if (master()) $('master-select').value = master().id;
+
+    renderMasters();
+    renderHistory();
+    renderActivity();
+}
+
+function renderMasters() {
+    $('master-list').innerHTML = state.masters.length
+        ? state.masters.map(m => `
+            <div class="history-row">
+                <div>
+                    <b>${escapeHtml(m.name)}</b>
+                    <small>${escapeHtml(m.part)} · ${new Date(m.created).toLocaleDateString()}</small>
+                </div>
+                <div class="btn-row">
+                    <button class="btn small ghost" data-delete-master="${escapeHtml(m.id)}" ${state.masters.length === 1 ? 'disabled' : ''}>Delete</button>
+                </div>
+            </div>
+        `).join('')
+        : '<div class="empty">No masters saved.</div>';
+}
+
+function renderHistory() {
+    $('history-list').innerHTML = state.inspections.length
+        ? state.inspections.map(i => `
+            <div class="history-row">
+                <div>
+                    <b>${escapeHtml(i.cassetteId)}</b>
+                    <small>${new Date(i.time).toLocaleString()} · ${escapeHtml(i.masterName)}</small>
+                </div>
+                <span class="tag ${i.pass ? '' : 'fail'}">${i.pass ? 'PASS' : 'FAIL'}</span>
+            </div>
+        `).join('')
+        : '<div class="empty">No inspection records.</div>';
+
+    $('export-btn').disabled = !state.inspections.length;
+}
+
+function renderActivity() {
+    $('activity-log').innerHTML = state.activity.map(a => `
+        <div class="log-item">
+            <time>${new Date(a.time).toLocaleString()}</time>
+            ${escapeHtml(a.message)}
+        </div>
+    `).join('');
+}
+
+// Initialize STLViewer
+function init3D() {
+    viewer = new STLViewer($('scene'));
+}
+
+$('create-master-btn').onclick = async () => {
+    let name = $('master-name').value.trim();
+    let part = $('master-part').value.trim();
+    let fileInput = $('master-stl-upload');
+
+    if (!name || !part || !fileInput.files.length) {
+        toast('Please enter details and upload the Master STL.');
+        return;
+    }
+
+    let id = 'master-' + crypto.randomUUID();
+    $('create-master-btn').disabled = true;
+    status('master-status', 'Uploading CAD master to server...', 'warning');
+
+    try {
+        let formData = new FormData();
+        formData.append('master_id', id);
+        formData.append('file', fileInput.files[0]);
+
+        let response = await fetch(`${API_BASE}/api/upload_master`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Backend upload failed.');
+
+        let item = {
+            id,
+            name,
+            part,
+            created: new Date().toISOString()
+        };
+
+        state.masters.push(item);
+        state.selectedMaster = id;
+        persist();
+        log(`Master saved: ${name} (${part}).`);
+
+        $('master-name').value = '';
+        $('master-part').value = '';
+        fileInput.value = '';
+
+        status('master-status', `Saved “${name}” to server database.`, 'success');
+        render();
+        toast('Master saved to server.');
+
+    } catch (err) {
+        status('master-status', `Upload error: ${err.message}`, 'danger');
+    } finally {
+        $('create-master-btn').disabled = false;
+    }
+};
+
+async function inspect() {
+    if (!master()) {
+        toast('Create a master first.');
+        return;
+    }
+
+    const fileInput = $('stl-file');
+
+    if (!fileInput.files.length) {
+        toast('Please upload an STL scan file.');
+        return;
+    }
+
+    const cassetteId = $('cassette-id').value.trim() || 'Scanned-Cassette';
+
+    status('result-status', 'Running Open3D alignment and Raycasting... please wait.', 'warning');
+    $('inspect-btn').disabled = true;
+
+    try {
+        let formData = new FormData();
+        formData.append('master_id', master().id);
+        formData.append('file', fileInput.files[0]);
+
+        let response = await fetch(`${API_BASE}/api/inspect`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Backend processing failed.');
+
+        let data = await response.json();
+
+        if (data.error) throw new Error(data.error);
+
+        let record = {
+            id: crypto.randomUUID(),
+            time: new Date().toISOString(),
+            cassetteId,
+            masterId: master().id,
+            masterName: master().name,
+            pass: data.status === 'PASS',
+            results: []
+        };
+
+        state.inspections.unshift(record);
+        state.inspections = state.inspections.slice(0, 200);
+
+        log(`Inspection ${cassetteId}: ${data.status} (Max: ${data.max_deviation.toFixed(3)} mm).`);
+
+        $('point-summary').textContent =
+            `${(100 - data.fail_percentage).toFixed(2)}% of geometry within tolerance`;
+
+        const isPass = data.status === 'PASS';
+
+        status(
+            'result-status',
+            isPass
+                ? `PASS — All critical geometry within ${data.fail_percentage.toFixed(2)}% failure allowance.`
+                : `FAIL — ${data.fail_percentage.toFixed(2)}% of critical points exceed 0.50 mm.`,
+            isPass ? 'success' : 'danger'
+        );
+
+        // Update the 3D visualization through STLViewer.js
+        if (viewer.currentMesh) {
+            viewer.resetModelTransform();
+
+            if (data.alignment_matrix) {
+                viewer.applyAlignmentMatrix(data.alignment_matrix);
+            }
+
+            viewer.addInspectionPoints(data.heatmap || []);
+            viewer.fitCameraToObject(viewer.modelGroup);
+        }
+
+        render();
+
+    } catch (err) {
+        status('result-status', `Error during inspection: ${err.message}`, 'danger');
+        toast('Inspection failed. Is the Python backend running?');
+    } finally {
+        $('inspect-btn').disabled = false;
+    }
+}
+
+$('nav').addEventListener('click', e => {
+    let b = e.target.closest('[data-page]');
+    if (b) showPage(b.dataset.page);
+});
+
+$('new-master-shortcut').onclick = () => showPage('masters');
+
+$('master-select').onchange = e => {
+    state.selectedMaster = e.target.value;
+    persist();
+};
+
+$('inspect-btn').onclick = inspect;
+
+$('master-list').onclick = e => {
+    let del = e.target.closest('[data-delete-master]');
+
+    if (del && state.masters.length > 1) {
+        let m = state.masters.find(x => x.id === del.dataset.deleteMaster);
+
+        if (confirm(`Delete master “${m.name}”?`)) {
+            state.masters = state.masters.filter(x => x.id !== m.id);
+
+            if (state.selectedMaster === m.id) {
+                state.selectedMaster = state.masters[0].id;
+            }
+
+            log(`Master deleted: ${m.name}.`);
+            render();
+        }
+    }
+};
+
+$('stl-file').addEventListener('change', async e => {
+    const file = e.target.files[0];
+
+    if (!file) return;
+
+    const el = $('stl-status');
+    el.textContent = `Loading ${file.name}...`;
+
+    try {
+        await viewer.loadFile(file);
+
+        $('viewer-label').textContent = 'Scanned Mesh Uploaded';
+        el.textContent = `Loaded ${file.name}`;
+        $('preview-info').textContent = file.name;
+
+    } catch (err) {
+        el.textContent = `Error: ${err.message}`;
+        console.error('STL loading failed:', err);
+    }
+});
+
+// Initialize the 3D viewer
+init3D();
+
+// Connect Reset View button
+$('reset-view').onclick = () => {
+    viewer?.resetView();
+};
+
+// Render application
+render();
+
+// Show dashboard
+showPage('dashboard');
+</script>
+</body>
+</html>
