@@ -5,4 +5,6 @@ cassette_env/
 __pycache__/
 
 # Ignore generated STL test files (optional, but recommended if they are large)
-*.stl
+#*.stl
+masters/*
+!masters/.gitkeep
