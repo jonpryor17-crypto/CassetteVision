@@ -1,9 +1,14 @@
 import os
+import json
+import re
+from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 import numpy as np
 import open3d as o3d
-from fastapi import FastAPI, UploadFile, File, Form
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 # --- CONFIGURATION PARAMETERS ---
@@ -23,8 +28,74 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MASTERS_DIR = Path("masters")
+BASE_DIR = Path(__file__).resolve().parent
+MASTERS_DIR = BASE_DIR / "masters"
 MASTERS_DIR.mkdir(exist_ok=True)
+CATALOG_PATH = MASTERS_DIR / "catalog.json"
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # prototype safety limit
+
+
+def read_catalog():
+    if not CATALOG_PATH.exists():
+        return []
+    try:
+        return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        raise HTTPException(status_code=500, detail="Master catalog is unreadable")
+
+
+def write_catalog(items):
+    temp = CATALOG_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    temp.replace(CATALOG_PATH)
+
+
+def validate_id(master_id):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", master_id):
+        raise HTTPException(status_code=400, detail="Invalid master ID")
+
+
+async def read_stl(file):
+    if not file.filename or not file.filename.lower().endswith(".stl"):
+        raise HTTPException(status_code=400, detail="Please choose a .stl file")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if not data or len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="STL must be nonempty and smaller than 50 MB")
+    return data
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "masters": len(read_catalog())}
+
+
+@app.get("/api/masters")
+def list_masters():
+    return read_catalog()
+
+
+@app.delete("/api/masters/{master_id}")
+def delete_master(master_id: str):
+    validate_id(master_id)
+    items = read_catalog()
+    if not any(item["id"] == master_id for item in items):
+        raise HTTPException(status_code=404, detail="Master not found")
+    (MASTERS_DIR / f"{master_id}.stl").unlink(missing_ok=True)
+    write_catalog([item for item in items if item["id"] != master_id])
+    return {"status": "success"}
+
+
+@app.get("/")
+def index():
+    return FileResponse(BASE_DIR / "index.html")
+
+
+@app.get("/STLViewer.js")
+def viewer_script():
+    return FileResponse(BASE_DIR / "STLViewer.js", media_type="text/javascript")
+
+
+app.mount("/examples", StaticFiles(directory=str(BASE_DIR / "examples")), name="examples")
 
 def load_and_sample_mesh(filepath, num_points=NUM_SAMPLE_POINTS):
     mesh = o3d.io.read_triangle_mesh(filepath)
@@ -86,32 +157,48 @@ def mesh_distances(mesh, points):
     return scene.compute_distance(o3d.core.Tensor(points, dtype=o3d.core.Dtype.Float32)).numpy()
 
 @app.post("/api/upload_master")
-async def upload_master_api(master_id: str = Form(...), file: UploadFile = File(...)):
-    """Saves a new CAD master STL securely to the server's master library."""
-    file_path = MASTERS_DIR / f"{master_id}.stl"
-    with open(file_path, "wb") as f:
-        f.write(await file.read())
-    return {"status": "success", "master_id": master_id}
+async def upload_master_api(master_id: str = Form(...), file: UploadFile = File(...),
+                            name: str = Form(""), part: str = Form("")):
+    """Save a reference STL and its metadata together."""
+    validate_id(master_id)
+    if any(i["id"] == master_id for i in read_catalog()):
+        raise HTTPException(status_code=409, detail="Master ID already exists")
+    data = await read_stl(file)
+    path = MASTERS_DIR / f"{master_id}.stl"
+    path.write_bytes(data)
+    try:
+        mesh = o3d.io.read_triangle_mesh(str(path))
+        if mesh.is_empty() or not mesh.has_triangles():
+            raise HTTPException(status_code=422, detail="STL does not contain a valid triangle mesh")
+        item = {"id": master_id, "name": name.strip()[:120] or file.filename,
+                "part": part.strip()[:80] or "Unspecified",
+                "created": datetime.now(timezone.utc).isoformat()}
+        catalog = read_catalog()
+        catalog.append(item)
+        write_catalog(catalog)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return {"status": "success", "master_id": master_id, "master": item}
 
 @app.post("/api/inspect")
 async def inspect_api(master_id: str = Form(...), file: UploadFile = File(...)):
     """Receives a scan, looks up the requested master, and returns the tolerance heatmap."""
+    validate_id(master_id)
     master_path = MASTERS_DIR / f"{master_id}.stl"
-    
-    if not master_path.exists():
-        if Path("master_cassette.stl").exists():
-            master_path = Path("master_cassette.stl")
-        else:
-            return {"error": f"Master STL file for '{master_id}' not found on server."}
+    if not master_path.is_file():
+        raise HTTPException(status_code=404, detail="Selected master is not on the server. Upload it first.")
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=".stl") as tmp:
-        tmp.write(await file.read())
+        tmp.write(await read_stl(file))
         scan_path = tmp.name
 
     try:
         master_mesh, master_pcd = load_and_sample_mesh(str(master_path))
         scan_mesh, scan_pcd = load_and_sample_mesh(scan_path)
 
+        if len(np.asarray(master_pcd.points)[np.asarray(master_pcd.points)[:, 2] <= BASE_Z_THRESHOLD]) < 3:
+            raise ValueError("Master has no base points below configured Z threshold")
         aligned_scan, transform = align_scan_to_master(scan_pcd, master_pcd)
         scan_mesh.transform(transform)
 
@@ -147,5 +234,7 @@ async def inspect_api(master_id: str = Form(...), file: UploadFile = File(...)):
             "heatmap": heatmap,
             "alignment_matrix": transform.flatten().tolist() # Exporting the 4x4 matrix for Three.js
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         os.remove(scan_path)

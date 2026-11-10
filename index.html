@@ -138,7 +138,7 @@ main{padding:20px 14px}
         <b>System status</b>
         <div><span id="sidebar-scanner-dot" class="dot ok"></span>Scanner: <span id="sidebar-scanner">Online</span></div>
         <div><span id="sidebar-cal-dot" class="dot ok"></span>Calibration: <span id="sidebar-cal">Ready</span></div>
-        <div style="margin-top:10px">Python API Connected</div>
+        <div style="margin-top:10px">Python API: status checked on launch</div>
     </div>
 </aside>
 
@@ -149,13 +149,13 @@ main{padding:20px 14px}
             <h1 id="page-title">Inspection Dashboard</h1>
             <div class="meta" id="page-subtitle">Scan, compare and validate production cassettes against a known master.</div>
         </div>
-        <div class="pill"><span class="dot ok"></span>LIVE SERVER</div>
+        <div class="pill"><span class="dot ok"></span>PYTHON SERVER</div>
     </div>
 
     <section id="dashboard">
         <div class="cards">
             <div class="metric"><label>Scanner status</label><b id="metric-scanner">Ready</b><small>API Server Online</small></div>
-            <div class="metric"><label>Saved masters</label><b id="metric-masters">0</b><small>Local database</small></div>
+            <div class="metric"><label>Saved masters</label><b id="metric-masters">0</b><small>Server database</small></div>
             <div class="metric"><label>Last inspection</label><b id="metric-last">—</b><small id="metric-last-detail">No inspections yet</small></div>
             <div class="metric"><label>Allowed deviation</label><b>±0.50 <span style="font-size:13px">mm</span></b><small>Per critical point · 3D distance</small></div>
         </div>
@@ -298,32 +298,63 @@ import { STLViewer } from './STLViewer.js';
 const $ = id => document.getElementById(id);
 const STORAGE = 'toyota-cassette-prototype-v2';
 
-const API_BASE = `${window.location.protocol}//${window.location.hostname}:8000`;
+const API_BASE = window.location.origin;
 
 const seed = {
-    masters: [{
-        id: 'master-standard',
-        name: 'Standard Assembly Cassette',
-        part: 'TC-100-A',
-        created: '2026-10-08T12:00:00'
-    }],
+    masters: [],
     inspections: [],
     activity: [{
         time: new Date().toISOString(),
         message: 'System connected to Python API.'
     }],
-    selectedMaster: 'master-standard'
+    selectedMaster: null
 };
 
 let state;
 try {
     let saved = JSON.parse(localStorage.getItem(STORAGE));
-    state = (saved && Array.isArray(saved.masters)) ? saved : structuredClone(seed);
+    state = (saved && Array.isArray(saved.inspections)) ? saved : structuredClone(seed);
 } catch {
     state = structuredClone(seed);
 }
 
 let viewer = null;
+
+async function apiRequest(path, options = {}) {
+    let response;
+    try {
+        response = await fetch(API_BASE + path, options);
+    } catch (_) {
+        throw new Error(`Cannot connect to Python API at ${API_BASE}. Start with: python run.py (not Live Server).`);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || data.error || `HTTP ${response.status}`);
+    return data;
+}
+
+async function refreshMasters() {
+    try {
+        await apiRequest('/api/health');
+        const masters = await apiRequest('/api/masters');
+        state.masters = masters;
+        if (!masters.some(m => m.id === state.selectedMaster)) {
+            state.selectedMaster = masters.length ? masters[0].id : null;
+        }
+        persist();
+        render();
+        document.querySelector('.pill').innerHTML = '<span class="dot ok"></span> PYTHON API ONLINE';
+        $('sidebar-scanner').textContent = 'API Online';
+        $('metric-scanner').textContent = 'Ready';
+    } catch (err) {
+        state.masters = [];
+        render();
+        document.querySelector('.pill').textContent = 'API OFFLINE';
+        $('sidebar-scanner').textContent = 'API Offline';
+        $('metric-scanner').textContent = 'Offline';
+        status('master-status', err.message, 'danger');
+        console.error(err);
+    }
+}
 
 function persist() {
     localStorage.setItem(STORAGE, JSON.stringify(state));
@@ -408,6 +439,7 @@ function render() {
     ).join('');
 
     if (master()) $('master-select').value = master().id;
+    else $('master-select').innerHTML = '<option value="">Upload a master first</option>';
 
     renderMasters();
     renderHistory();
@@ -423,7 +455,7 @@ function renderMasters() {
                     <small>${escapeHtml(m.part)} · ${new Date(m.created).toLocaleDateString()}</small>
                 </div>
                 <div class="btn-row">
-                    <button class="btn small ghost" data-delete-master="${escapeHtml(m.id)}" ${state.masters.length === 1 ? 'disabled' : ''}>Delete</button>
+                    <button class="btn small ghost" data-delete-master="${escapeHtml(m.id)}">Delete</button>
                 </div>
             </div>
         `).join('')
@@ -477,14 +509,13 @@ $('create-master-btn').onclick = async () => {
     try {
         let formData = new FormData();
         formData.append('master_id', id);
+        formData.append('name', name);
+        formData.append('part', part);
         formData.append('file', fileInput.files[0]);
 
-        let response = await fetch(`${API_BASE}/api/upload_master`, {
-            method: 'POST',
-            body: formData
+        await apiRequest('/api/upload_master', {
+            method: 'POST', body: formData
         });
-
-        if (!response.ok) throw new Error('Backend upload failed.');
 
         let item = {
             id,
@@ -493,8 +524,8 @@ $('create-master-btn').onclick = async () => {
             created: new Date().toISOString()
         };
 
-        state.masters.push(item);
         state.selectedMaster = id;
+        await refreshMasters();
         persist();
         log(`Master saved: ${name} (${part}).`);
 
@@ -536,14 +567,9 @@ async function inspect() {
         formData.append('master_id', master().id);
         formData.append('file', fileInput.files[0]);
 
-        let response = await fetch(`${API_BASE}/api/inspect`, {
-            method: 'POST',
-            body: formData
+        let data = await apiRequest('/api/inspect', {
+            method: 'POST', body: formData
         });
-
-        if (!response.ok) throw new Error('Backend processing failed.');
-
-        let data = await response.json();
 
         if (data.error) throw new Error(data.error);
 
@@ -611,21 +637,18 @@ $('master-select').onchange = e => {
 
 $('inspect-btn').onclick = inspect;
 
-$('master-list').onclick = e => {
+$('master-list').onclick = async e => {
     let del = e.target.closest('[data-delete-master]');
 
-    if (del && state.masters.length > 1) {
+    if (del) {
         let m = state.masters.find(x => x.id === del.dataset.deleteMaster);
 
         if (confirm(`Delete master “${m.name}”?`)) {
-            state.masters = state.masters.filter(x => x.id !== m.id);
-
-            if (state.selectedMaster === m.id) {
-                state.selectedMaster = state.masters[0].id;
-            }
-
-            log(`Master deleted: ${m.name}.`);
-            render();
+            try {
+                await apiRequest(`/api/masters/${encodeURIComponent(m.id)}`, {method: 'DELETE'});
+                await refreshMasters();
+                log(`Master deleted: ${m.name}.`);
+            } catch (err) { toast(`Delete error: ${err.message}`); }
         }
     }
 };
@@ -655,12 +678,18 @@ $('stl-file').addEventListener('change', async e => {
 init3D();
 
 // Connect Reset View button
+$('initialize-btn').onclick = async () => {
+    await refreshMasters();
+    status('setup-status', state.masters !== null ? 'Server connection checked; see top-right status.' : 'Check the server.', 'warning');
+};
+
 $('reset-view').onclick = () => {
     viewer?.resetView();
 };
 
 // Render application
 render();
+refreshMasters();
 
 // Show dashboard
 showPage('dashboard');
