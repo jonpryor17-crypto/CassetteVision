@@ -123,7 +123,7 @@ main{padding:20px 14px}
         <span class="logo">T</span>
         <div>
             <strong>CASSETTE INSPECTOR</strong>
-            <small>TOYOTA · SENIOR DESIGN</small>
+            <small>CASSETTE VISION SENIOR DESIGN</small>
         </div>
     </div>
 
@@ -145,13 +145,12 @@ main{padding:20px 14px}
 <main>
     <div class="top">
         <div>
-            <div class="eyebrow">VISION INSPECTION SYSTEM / PROTOTYPE</div>
+            <div class="eyebrow">3D SCANNING CASSETTE INSPECTION SYSTEM</div>
             <h1 id="page-title">Inspection Dashboard</h1>
             <div class="meta" id="page-subtitle">Scan, compare and validate production cassettes against a known master.</div>
         </div>
         <div class="pill"><span class="dot ok"></span>PYTHON SERVER</div>
     </div>
-
     <section id="dashboard">
         <div class="cards">
             <div class="metric"><label>Scanner status</label><b id="metric-scanner">Ready</b><small>API Server Online</small></div>
@@ -182,9 +181,9 @@ main{padding:20px 14px}
                 </div>
 
                 <div class="stl-tools">
-                    <label class="btn primary small" for="stl-file">Upload Scanned STL</label>
-                    <input id="stl-file" type="file" accept=".stl" aria-label="Choose STL model">
-                    <span id="stl-status" class="muted" role="status">Accepts binary or ASCII .stl</span>
+                    <label class="btn primary small" for="stl-file">Upload Scanned Model</label>
+                    <input id="stl-file" type="file" accept=".stl,.stp,.step,.igs,.iges,.obj,.ply,.off,.glb,.gltf" aria-label="Choose 3D model">
+                    <span id="stl-status" class="muted" role="status">Accepts .stl, .stp/.step, .obj, .ply, .glb</span>
                 </div>
             </div>
 
@@ -213,6 +212,7 @@ main{padding:20px 14px}
         </div>
 
         <div class="subsection">
+            
             <section class="panel">
                 <div class="panel-header">
                     <h2>Critical-Point Results</h2>
@@ -246,7 +246,7 @@ main{padding:20px 14px}
                     <p class="muted">Upload the approved CAD reference STL to register a new master onto the server.</p>
                     <label class="field">Master name<input id="master-name" placeholder="e.g. Assembly Cassette Type B"></label>
                     <label class="field">Part / design number<input id="master-part" placeholder="e.g. TC-204-B"></label>
-                    <label class="field">Master STL file<input type="file" id="master-stl-upload" accept=".stl"></label>
+                    <label class="field">Master 3D file<input type="file" id="master-stl-upload" accept=".stl,.stp,.step,.igs,.iges,.obj,.ply,.off,.glb,.gltf"></label>
                     <button class="btn primary" id="create-master-btn" style="margin-top: 10px;">Upload & Save Master</button>
                     <div class="status-box" id="master-status">Ready for upload.</div>
                 </div>
@@ -279,7 +279,7 @@ main{padding:20px 14px}
         </div>
     </section>
 
-    <footer>Engineering prototype · Built for Toyota Senior Design (Team 05).</footer>
+    <footer>Built for Toyota by Cassette Vision (Team 05).</footer>
 </main>
 </div>
 
@@ -655,14 +655,27 @@ $('master-list').onclick = async e => {
 
 $('stl-file').addEventListener('change', async e => {
     const file = e.target.files[0];
-
     if (!file) return;
 
     const el = $('stl-status');
     el.textContent = `Loading ${file.name}...`;
 
     try {
-        await viewer.loadFile(file);
+        let previewFile = file;
+        if (!file.name.toLowerCase().endsWith('.stl')) {
+            el.textContent = `Converting ${file.name} to STL...`;
+            const formData = new FormData();
+            formData.append('file', file);
+            const res = await fetch(API_BASE + '/api/convert', { method: 'POST', body: formData });
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.detail || `HTTP ${res.status}`);
+            }
+            const blob = await res.blob();
+            previewFile = new File([blob], 'converted.stl', { type: 'model/stl' });
+        }
+
+        await viewer.loadFile(previewFile);
 
         $('viewer-label').textContent = 'Scanned Mesh Uploaded';
         el.textContent = `Loaded ${file.name}`;
@@ -670,7 +683,7 @@ $('stl-file').addEventListener('change', async e => {
 
     } catch (err) {
         el.textContent = `Error: ${err.message}`;
-        console.error('STL loading failed:', err);
+        console.error('Model loading failed:', err);
     }
 });
 

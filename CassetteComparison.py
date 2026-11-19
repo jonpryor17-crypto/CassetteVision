@@ -7,9 +7,12 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+
+import asyncio
+from fastapi.responses import FileResponse, Response
+from converter import convert_to_stl, SUPPORTED_EXTENSIONS
 
 # --- CONFIGURATION PARAMETERS ---
 TOLERANCE_MM = 0.50
@@ -55,14 +58,44 @@ def validate_id(master_id):
         raise HTTPException(status_code=400, detail="Invalid master ID")
 
 
-async def read_stl(file):
-    if not file.filename or not file.filename.lower().endswith(".stl"):
-        raise HTTPException(status_code=400, detail="Please choose a .stl file")
+async def save_upload_as_stl(file: UploadFile, target_stl_path: Path) -> None:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing filename")
+
+    ext = Path(file.filename).suffix.lower()
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported format '{ext}'. Allowed: {', '.join(sorted(SUPPORTED_EXTENSIONS))}",
+        )
+
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if not data or len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="STL must be nonempty and smaller than 50 MB")
-    return data
+        raise HTTPException(status_code=413, detail="File must be nonempty and smaller than 50 MB")
 
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as raw_tmp:
+        raw_tmp.write(data)
+        raw_path = Path(raw_tmp.name)
+
+    try:
+        await asyncio.to_thread(convert_to_stl, raw_path, target_stl_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Failed to convert '{file.filename}': {exc}") from exc
+    finally:
+        raw_path.unlink(missing_ok=True)
+
+@app.post("/api/convert")
+async def convert_preview_api(file: UploadFile = File(...)):
+    """Converts any supported 3D upload to STL bytes for browser preview."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".stl") as tmp:
+        out_path = Path(tmp.name)
+    try:
+        await save_upload_as_stl(file, out_path)
+        return Response(content=out_path.read_bytes(), media_type="model/stl")
+    finally:
+        out_path.unlink(missing_ok=True)
 
 @app.get("/api/health")
 def health():
@@ -163,9 +196,8 @@ async def upload_master_api(master_id: str = Form(...), file: UploadFile = File(
     validate_id(master_id)
     if any(i["id"] == master_id for i in read_catalog()):
         raise HTTPException(status_code=409, detail="Master ID already exists")
-    data = await read_stl(file)
     path = MASTERS_DIR / f"{master_id}.stl"
-    path.write_bytes(data)
+    await save_upload_as_stl(file, path)
     try:
         mesh = o3d.io.read_triangle_mesh(str(path))
         if mesh.is_empty() or not mesh.has_triangles():
@@ -190,10 +222,13 @@ async def inspect_api(master_id: str = Form(...), file: UploadFile = File(...)):
         raise HTTPException(status_code=404, detail="Selected master is not on the server. Upload it first.")
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=".stl") as tmp:
-        tmp.write(await read_stl(file))
         scan_path = tmp.name
 
+    
+        
+
     try:
+        await save_upload_as_stl(file, Path(scan_path))
         master_mesh, master_pcd = load_and_sample_mesh(str(master_path))
         scan_mesh, scan_pcd = load_and_sample_mesh(scan_path)
 

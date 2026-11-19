@@ -22,7 +22,7 @@ export class STLViewer {
             45, width / height, 0.1, 10000
         );
 
-        // Setting Z as vertical axis to match the python
+        // Setting Z as vertical axis to match the python code
         this.camera.up.set(0, 0, 1);
         this.camera.position.set(155, -170, 120);
 

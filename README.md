@@ -10,8 +10,8 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe run.py
 ```
 
-Open **http://127.0.0.1:8000/** (do **not** use Live Server or port 8001 for this version).
-To test backend connection, open **http://127.0.0.1:8000/api/health** — it should return `{"status":"ok",...}`.
+Open **http://127.0.0.1:8080/** (do **not** use Live Server or port 8001 for this version).
+To test backend connection, open **http://127.0.0.1:8080/api/health** — it should return `{"status":"ok",...}`.
 
 ## Workflow
 

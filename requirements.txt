@@ -3,3 +3,4 @@ uvicorn>=0.30,<1
 python-multipart>=0.0.9
 numpy>=1.26,<3
 open3d>=0.18,<0.21
+cadquery>=2.8,<3
