@@ -1,28 +1,28 @@
-# Toyota Cassette Inspector — front-end prototype
+# Toyota Cassette Inspector — repaired master upload
 
-Vanilla HTML, CSS and JavaScript interface with a Three.js 3D viewer.
+## Run (Windows / VS Code)
 
-## Run
+Open the extracted `toyota-cassette-fixed` folder in VS Code, then use **Terminal → New Terminal**:
 
-1. Open a terminal in this folder.
-2. Run `python -m http.server 8000` (or `py -m http.server 8000` on Windows).
-3. Visit `http://localhost:8000` in a modern browser with internet access (Three.js loads from a CDN).
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run.py
+```
 
-## Demo workflow
+Open **http://127.0.0.1:8080/** (do **not** use Live Server or port 8001 for this version).
+To test backend connection, open **http://127.0.0.1:8080/api/health** — it should return `{"status":"ok",...}`.
 
-1. Select **Scanner Setup** → **Initialize Demo Scanner** → **Calibrate Demo Scanner**.
-2. Return to **Inspection Dashboard**, choose a master, enter a cassette ID, and select Pass/Fail/Random demo condition.
-3. Click **Run Demo Inspection** to render critical points and calculate Euclidean XYZ deviation in millimeters.
-4. Create more masters in **Master Library**; inspect history and export CSV from **Inspection History**.
+## Workflow
 
-## STL upload
+1. **Master Library** → name, part number, choose `examples/master_cassette.stl`, **Upload & Save Master**.
+2. **Inspection Dashboard** → choose your saved master, select **Upload Scanned STL** (`examples/test_cassette_pass.stl` or `examples/test_cassette_fail.stl`), **Run Inspection**.
+3. Inspect results and 3D heatmap.
 
-On **Inspection Dashboard**, click **Upload STL** below the 3D viewer, choose a binary or ASCII `.stl` file, then rotate with the mouse and zoom with the wheel. **Reset view** refits the STL. **Show demo cassette** returns to the original mock-up. The uploaded model stays in browser memory; it is not sent to a server or saved to the master library. STL files do not inherently specify measurement units, so the displayed dimensions are in model units. Loading an STL does **not** run dimensional validation or provide critical points.
+The master files are saved in `masters/`, with their names/part numbers in `masters/catalog.json`. Browser localStorage still stores local inspection history; the master catalog is maintained by the backend. Previous browser-only masters are not automatically imported: upload their actual STL files again. The supplied STL example geometry is for testing, not production QA.
 
-## Scope and limitations
+## Why the old version failed
 
-- This is front-end-only simulated equipment. No scanner SDK, CAD geometry, alignment, authentication, or manufacturing traceability is implemented.
-- Six fixed demo reference coordinates are copied into each newly created master. They are **not scanned measurements**.
-- The ±0.50 mm threshold is demonstrated using 3D Euclidean point displacement after *assumed* alignment. A real system requires defined coordinate frames, registration, uncertainty analysis, approved GD&T checks, and a validated backend.
-- Master/inspection records are in this browser's `localStorage`, not a shared production database. Scanner readiness intentionally resets on reload.
-- A production implementation should replace `inspect()` simulation with a backend call, and use approved scanner/CAD data in `drawModel()`.
+The old UI used a separate frontend port (8001/Live Server) and called a backend on 8000. The uploaded backend filename `CassetteComparison(1).py` did not match the `CassetteComparison:app` module path referenced by `run.py`. If the backend did not start, the browser displayed `Failed to fetch`. This version serves UI and API together on port 8000 and includes a health check and actionable errors.
+
+**Note**: Python 3.11 is recommended for the Open3D dependency. Downloaded JavaScript dependencies (Three.js) still need an internet connection. Results depend on fixed Z-thresholds and sampling; validate alignment and metrology before relying on inspection decisions.
