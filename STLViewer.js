@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 console.log("NEW STLViewer.js FILE LOADED TESTING!!!");
+
 export class STLViewer {
     constructor(container, options = {}) {
         console.log("NEW STLViewer CONSTRUCTOR RUNNING");
@@ -10,9 +11,11 @@ export class STLViewer {
 
         // Scene
         this.scene = new THREE.Scene();
-        this.scene.background = options.backgroundColor !== undefined
-          ? new THREE.Color(options.backgroundColor)
-          : null;
+        if (options.backgroundColor !== undefined) {
+            this.scene.background = new THREE.Color(options.backgroundColor);
+        } else {
+            this.scene.background = null;
+        }
 
         // Camera
         const width = container.clientWidth || 300;
@@ -122,10 +125,9 @@ export class STLViewer {
     return grid;
 }
 
-    /**
-     * Loads an STL file directly from a browser upload.
-     * Original geometry coordinates are preserved.
-     */
+    // Loads an STL file directly from a browser upload.
+    // Original geometry coordinates are preserved.
+    
     async loadFile(file, meshOptions = {}) {
         if (!file) throw new Error('No STL file provided.');
 
@@ -154,9 +156,7 @@ export class STLViewer {
         return mesh;
     }
 
-    /**
-     * Loads an STL file from a URL.
-     */
+    // Loads an STL file from a URL.
     loadModel(url, meshOptions = {}) {
         const loader = new STLLoader();
 
@@ -189,16 +189,17 @@ export class STLViewer {
         });
     }
 
-    /**
- * Applies the alignment matrix returned by the Python backend.
- */
+// Applies the alignment matrix returned by the Python backend.
 applyAlignmentMatrix(matrixData) {
     if (!this.currentMesh || !matrixData) return;
 
-    const values = Array.isArray(matrixData[0])
-        ? matrixData.flat()
-        : Array.from(matrixData);
-
+    let values;
+    if (Array.isArray(matrixData[0])) {
+        values = matrixData.flat();
+    } else {
+        values = Array.from(matrixData);
+    }
+    
     if (values.length !== 16 || !values.every(Number.isFinite)) {
         throw new Error('Invalid alignment matrix. Expected 16 finite numbers.');
     }
@@ -210,9 +211,7 @@ applyAlignmentMatrix(matrixData) {
     this.currentMesh.updateMatrixWorld(true);
 }
 
-    /**
- * Resets the scanned model's local transformation.
- */
+// Resets the scanned model's local transformation.
 resetModelTransform() {
     if (!this.currentMesh) return;
 
@@ -224,9 +223,7 @@ resetModelTransform() {
     this.currentMesh.updateMatrixWorld(true);
 }
 
-    /**
-     * Displays inspection points from the Python API heatmap.
-     */
+    // Displays inspection points from the Python API heatmap.
     addInspectionPoints(points, options = {}) {
         this.clearInspectionPoints();
 
@@ -260,16 +257,12 @@ resetModelTransform() {
         });
     }
 
-    /**
-     * Removes inspection heatmap points.
-     */
+    // Removes inspection heatmap points.
     clearInspectionPoints() {
         this._disposeGroup(this.inspectionGroup);
     }
 
-    /**
-     * Removes the current model and inspection points.
-     */
+    // Removes the current model and inspection points.
     clearModel() {
         this._disposeGroup(this.modelGroup);
         this.clearInspectionPoints();
@@ -277,10 +270,8 @@ resetModelTransform() {
         this.currentMesh = null;
     }
 
-    /**
- * Disposes of all objects inside a group.
- * Handles shared geometries and materials without disposing them repeatedly.
- */
+    // Disposes of all objects inside a group.
+    // Handles shared geometries and materials without disposing them repeatedly.
 _disposeGroup(group) {
     const geometries = new Set();
     const materials = new Set();
@@ -291,9 +282,12 @@ _disposeGroup(group) {
         }
 
         if (object.material) {
-            const objectMaterials = Array.isArray(object.material)
-                ? object.material
-                : [object.material];
+            let objectMaterials;
+            if (Array.isArray(object.material)) {
+                objectMaterials = object.material;
+            } else {
+                objectMaterials = [object.material];
+            }
 
             objectMaterials.forEach(material => {
                 materials.add(material);
@@ -311,9 +305,8 @@ _disposeGroup(group) {
     materials.forEach(material => material.dispose());
 }
 
-    /**
-     * Automatically positions the camera around an object.
-     */
+    
+    // Automatically positions the camera around an object.
     fitCameraToObject(object = this.modelGroup) {
         const box = new THREE.Box3().setFromObject(object);
 
@@ -329,13 +322,9 @@ _disposeGroup(group) {
 
         const maxDim = Math.max(size.x, size.y, size.z);
 
-        const verticalFov = THREE.MathUtils.degToRad(
-            this.camera.fov
-        );
+        const verticalFov = THREE.MathUtils.degToRad(this.camera.fov);
 
-        const horizontalFov = 2 * Math.atan(
-            Math.tan(verticalFov / 2) * this.camera.aspect
-        );
+        const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.camera.aspect);
 
         const limitingFov = Math.min(verticalFov, horizontalFov);
 
@@ -345,9 +334,7 @@ _disposeGroup(group) {
 
         const direction = new THREE.Vector3(1, -1.2, 0.8).normalize();
 
-        this.camera.position.copy(
-            center.clone().add(direction.multiplyScalar(distance))
-        );
+        this.camera.position.copy(center.clone().add(direction.multiplyScalar(distance)));
 
         this.camera.near = Math.max(0.01, distance / 1000);
         this.camera.far = Math.max(10000, distance * 10);
@@ -358,16 +345,12 @@ _disposeGroup(group) {
         this.controls.update();
     }
 
-    /**
-     * Resets the camera to frame the current model and heatmap.
-     */
+    // Resets the camera to frame the current model and heatmap.
     resetView() {
         this.fitCameraToObject(this.modelGroup);
     }
 
-    /**
-     * Dynamically resizes the renderer.
-     */
+    // Dynamically resizes the renderer.
     resize() {
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
@@ -376,27 +359,22 @@ _disposeGroup(group) {
 
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
-
         this.renderer.setSize(width, height);
     }
 
     _animate() {
         this.animationFrameId = requestAnimationFrame(this._animate);
-
         this.controls.update();
-
         this.renderer.render(this.scene, this.camera);
     }
 
-    /**
-     * Cleans up the viewer.
-     */
+    
+    // Cleans up the viewer
     destroy() {
         cancelAnimationFrame(this.animationFrameId);
 
         this.resizeObserver.disconnect();
         this.controls.dispose();
-
         this.clearModel();
 
         this.scene.traverse(object => {
